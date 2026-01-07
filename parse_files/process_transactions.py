@@ -1,6 +1,3 @@
-import pandas as pd
-from io import StringIO
-
 # --- Step 1: CSVs as strings ---
 accounts_csv = """account_id,customer_name,email,account_type,balance,created_at
 1001,John Doe,john.doe@email.com,checking,5200.50,2024-03-15
@@ -52,20 +49,20 @@ logging.basicConfig(
 
 def process_deposit(acct_id, amount):
     logging.debug(f"Processing deposit of {amount} to account {acct_id}")
-    accounts_df_mutable.at[acct_id, 'balance'] += amount
+    accounts_df.at[acct_id, 'balance'] += amount
 
 def update_fraudulent_transactions(acct_id, amount) -> bool:
     """
     This function checks if a withdrawal would overdraw the account.
     - Returns **True** if no fraud is detected (valid transaction).
     - Returns **False** if fraud is detected (insufficient balance to process the withdrawal).
-    The fraud_transactions_mutable list is updated if fraud is detected.
+    The fraud_transactions list is updated if fraud is detected.
     """
-    current_balance = accounts_df_mutable.at[acct_id, 'balance']
+    current_balance = accounts_df.at[acct_id, 'balance']
     logging.debug(f"Checking fraud for withdrawal of {amount} from account {acct_id}, current balance: {current_balance}")
     
     if current_balance < amount:
-        fraud_transactions_mutable.append({
+        fraud_transactions.append({
             'transaction_id': tx['transaction_id'],
             'account_id': acct_id,
             'transaction_type': 'withdrawal',
@@ -79,7 +76,7 @@ def update_fraudulent_transactions(acct_id, amount) -> bool:
 
 def process_withdrawal(acct_id, amount):
     logging.debug(f"Processing withdrawal of {amount} from account {acct_id}")
-    accounts_df_mutable.at[acct_id, 'balance'] -= amount
+    accounts_df.at[acct_id, 'balance'] -= amount
 
 def has_anomalies(acct_id, tx_id) -> bool:
     """
@@ -87,18 +84,18 @@ def has_anomalies(acct_id, tx_id) -> bool:
     - Logs the anomaly and returns **False** if the account doesn't exist.
     - Returns **True** if no anomaly is detected.
     """
-    if acct_id not in accounts_df_mutable.index:
+    if acct_id not in accounts_df.index:
         logging.warning(f"Transaction {tx_id} references unknown account {acct_id}")
-        return False  # Anomaly detected, return False
+        return True  # Anomaly detected, return True (problem found)
     
-    return True  # No anomaly detected
+    return False  # No anomaly detected
 
 ####################### Main ############################
 
 # --- Mutable Data Structures ---
-fraud_transactions_mutable = []  # Mutable list for fraudulent transactions
-accounts_df_mutable = pd.read_csv(StringIO(accounts_csv))  # Mutable version of accounts DataFrame
-accounts_df_mutable.set_index('account_id', inplace=True)  # Enable fast lookup
+fraud_transactions = []  # Mutable list for fraudulent transactions
+accounts_df = pd.read_csv(StringIO(accounts_csv))  # Mutable version of accounts DataFrame
+accounts_df.set_index('account_id', inplace=True)  # Enable fast lookup
 
 # Load and then filter completed transactions
 transactions_df = pd.read_csv(StringIO(transactions_csv))  # Transactions DataFrame
@@ -109,8 +106,8 @@ for _, tx in transactions_df.iterrows():
     acct_id = tx['account_id']
     
     # Check for anomalies (e.g., missing account)
-    if not has_anomalies(acct_id, tx['transaction_id']):
-        continue
+    if has_anomalies(acct_id, tx['transaction_id']):
+        continue  # Skip this transaction if an anomaly is detected
 
     # Use match/case for transaction type (after fraud check)
     match tx['transaction_type']:
@@ -126,11 +123,11 @@ for _, tx in transactions_df.iterrows():
 
 # --- Step 4: Output results ---
 # Write the final balances to a CSV
-accounts_df_mutable.to_csv('final_accounts.csv')
+accounts_df.to_csv('final_accounts.csv')
 
 # Write the fraudulent transactions to a CSV if there are any
-if fraud_transactions_mutable:
-    fraud_df = pd.DataFrame(fraud_transactions_mutable)
+if fraud_transactions:
+    fraud_df = pd.DataFrame(fraud_transactions)
     fraud_df.to_csv('fraud_transactions.csv', index=False)
 
 # --- Final logging output ---
